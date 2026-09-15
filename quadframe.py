@@ -100,6 +100,12 @@ def main() -> None:
     if safety < 2:
         print(f"    Under 2 on a part that gets crashed. Thicken it.")
 
+    strut, utilisation = result.max_buckling_utilisation()
+    if strut:
+        print(f"    worst buckling      {utilisation:>8.2%}  in {strut}")
+    else:
+        print(f"    worst buckling         no member is in compression")
+
     print(f"\n  MODAL\n")
     modes = frame.modes(count=6)
     order_hz = args.rpm / 60.0

@@ -14,6 +14,7 @@ $ python3 quadframe.py
   STATIC, 9.5N per motor
     tip deflection         0.093 mm  at a3_4
     worst safety factor   122.04  in e1_2
+    worst buckling         no member is in compression
 
   MODAL
     motor order            416.7 Hz
@@ -71,14 +72,38 @@ Cyclic Jacobi rather than QR for the eigenvalues: it computes small eigenvalues
 to high *relative* accuracy, and the lowest frequencies are the ones that
 decide whether a frame is flyable.
 
-Stdlib only. Tests: `python3 -m pytest test_frame.py` (62 tests)
+## Buckling, per member
+
+Yield is not the only way a strut fails. Every member comes with its Euler
+critical load, `π²EI/(KL)²`, taken about the **weaker** axis because that is the
+axis it will buckle about, and the axial force a solve already produced turns
+that into a utilisation:
+
+```python
+force = result.forces["arm"]
+force.euler_buckling_load(effective_length_factor=2.0)   # cantilever end
+force.buckling_utilisation()                             # 0 when in tension
+result.max_buckling_utilisation()                         # worst strut, and how close
+```
+
+`K` is the end condition: 1.0 pinned, 0.5 fixed-fixed, 2.0 cantilever. The
+test asserts the closed form exactly, that a strut in tension reports zero, and
+that a member twice as long is worse than the same one short.
+
+**This is a per-member screen, not a global buckling analysis.** It assumes the
+joints hold the member's ends and the surrounding structure is stiff enough to
+ignore. There is no geometric stiffness here, so a frame that buckles as a
+whole — sway buckling of an unbraced arrangement — is not predicted.
+
+Stdlib only. Tests: `python3 -m pytest test_frame.py` (68 tests)
 
 ## Not handled
 
 No shear deformation (Timoshenko), so short stubby members come out too stiff.
-No geometric stiffness, so **no buckling**. Linear elastic only. Rigid joints.
-Dense Cholesky, which is fine to a few hundred degrees of freedom and cubic
-beyond that. Carbon plate is treated as isotropic when it is emphatically not.
+No geometric stiffness and no global buckling analysis — only the per-member
+Euler screen above. Linear elastic only. Rigid joints. Dense Cholesky, which is
+fine to a few hundred degrees of freedom and cubic beyond that. Carbon plate is
+treated as isotropic when it is emphatically not.
 
 **The bundled material properties are representative, not certified**, and the
 quad frame ignores hardware mass. Treat the frequency as an order of magnitude

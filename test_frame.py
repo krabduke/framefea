@@ -662,3 +662,58 @@ def test_loads_accumulate():
     single.load("n1", uy=-100.0)
     assert (frame.solve().displacements["n1"]["uy"]
             == pytest.approx(single.solve().displacements["n1"]["uy"]))
+
+
+# ================================================================ buckling
+
+def test_euler_load_matches_the_closed_form():
+    frame, section, material = cantilever(length=0.5)
+    force = frame.solve().forces["e0"]
+    i_min = min(section.iyy, section.izz)          # a strut buckles about its weak axis
+    expected = math.pi ** 2 * material.youngs_modulus * i_min / 0.5 ** 2
+    assert force.euler_buckling_load() == pytest.approx(expected, rel=1e-12)
+
+
+def test_buckling_utilisation_is_zero_in_tension():
+    frame, _, _ = cantilever(length=0.5)
+    frame.load("n1", ux=5000.0)                    # positive ux is a pull
+    force = frame.solve().forces["e0"]
+    assert not force.is_compression
+    assert force.buckling_utilisation() == 0.0
+    assert frame.solve().max_buckling_utilisation() == ("", 0.0)
+
+
+def test_buckling_utilisation_for_a_compressed_strut():
+    frame, _, _ = cantilever(length=0.5)
+    frame.load("n1", ux=-5000.0)
+    force = frame.solve().forces["e0"]
+    assert force.is_compression
+    assert force.buckling_utilisation() == pytest.approx(
+        5000.0 / force.euler_buckling_load())
+
+
+def test_effective_length_factor_squares_into_the_utilisation():
+    # A cantilever strut (K=2) carries a quarter of the pinned load, so it is
+    # four times as utilised.
+    frame, _, _ = cantilever(length=0.5)
+    frame.load("n1", ux=-5000.0)
+    force = frame.solve().forces["e0"]
+    assert force.buckling_utilisation(2.0) == pytest.approx(
+        4 * force.buckling_utilisation(1.0))
+
+
+def test_a_longer_strut_is_closer_to_buckling():
+    short, _, _ = cantilever(length=0.25)
+    long_strut, _, _ = cantilever(length=0.5)
+    short.load("n1", ux=-5000.0)
+    long_strut.load("n1", ux=-5000.0)
+    assert (long_strut.solve().forces["e0"].buckling_utilisation()
+            > short.solve().forces["e0"].buckling_utilisation())
+
+
+def test_result_reports_the_worst_strut():
+    frame, _, _ = cantilever(length=0.5)
+    frame.load("n1", ux=-5000.0)
+    element, utilisation = frame.solve().max_buckling_utilisation()
+    assert element == "e0"
+    assert utilisation > 0

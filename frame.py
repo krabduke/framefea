@@ -338,6 +338,41 @@ class ElementForces:
             return float("inf")
         return self.element.material.yield_strength / stress
 
+    @property
+    def is_compression(self) -> bool:
+        return self.axial < 0
+
+    def euler_buckling_load(self, effective_length_factor: float = 1.0) -> float:
+        """Euler critical load for this member: pi^2 E I / (K L)^2.
+
+        The weaker axis is used, because a strut buckles about the axis it is
+        least able to resist, and using the strong axis would overstate the
+        load it can carry. `K` is the effective length factor for the end
+        conditions -- 1.0 pinned, 0.5 fixed-fixed, 2.0 cantilever.
+        """
+        section = self.element.section
+        material = self.element.material
+        length = self.element.length
+        if length <= 0:
+            return float("inf")
+        i_min = min(section.iyy, section.izz)
+        return (math.pi ** 2 * material.youngs_modulus * i_min
+                / (effective_length_factor * length) ** 2)
+
+    def buckling_utilisation(self, effective_length_factor: float = 1.0) -> float:
+        """Compressive force as a fraction of the Euler load. Zero in tension.
+
+        A per-member check: it assumes the joints hold the member's ends and
+        that the surrounding structure is stiff enough to ignore. That is not a
+        global buckling analysis -- there is no geometric stiffness here -- but
+        it is the right screen, and it costs nothing after a solve has already
+        produced the axial forces.
+        """
+        if not self.is_compression:
+            return 0.0
+        critical = self.euler_buckling_load(effective_length_factor)
+        return abs(self.axial) / critical if critical > 0 else float("inf")
+
 
 @dataclass
 class Result:
@@ -359,6 +394,15 @@ class Result:
             factor = force.safety_factor()
             if factor < worst:
                 worst_element, worst = element_id, factor
+        return worst_element, worst
+
+    def max_buckling_utilisation(self) -> tuple[str, float]:
+        """The member closest to buckling, and how close. Only struts count."""
+        worst_element, worst = "", 0.0
+        for element_id, force in self.forces.items():
+            utilisation = force.buckling_utilisation()
+            if utilisation > worst:
+                worst_element, worst = element_id, utilisation
         return worst_element, worst
 
 
